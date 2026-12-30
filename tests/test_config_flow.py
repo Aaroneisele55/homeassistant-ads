@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import ast
 from pathlib import Path
-from unittest.mock import AsyncMock, MagicMock
+from types import MappingProxyType, SimpleNamespace
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -12,11 +13,11 @@ from custom_components.ads_custom.config_flow import (
     AdsConfigFlow,
     AdsEntitySubentryFlowHandler,
     AdsOptionsFlowHandler,
+    DEFAULT_NEW_DEVICE_NAME,
     DEVICE_OPTION_CREATE_NEW,
-    OPTION_ADD_ENTITY,
-    OPTION_DELETE_EMPTY_DEVICES,
-    OPTION_MOVE_ENTITIES,
 )
+import custom_components.ads_custom.device_registry_compat as compat
+from custom_components.ads_custom.const import SINGLE_SUBENTRY_UNIQUE_ID
 from custom_components.ads_custom.entity import resolve_device_name, to_suggested_object_id
 
 
@@ -380,78 +381,78 @@ class TestReconfigureForms:
         return False, False
 
     def test_reconfigure_sensor_device_class_has_no_default(self):
-        """Test that device_class in reconfigure_sensor has no default parameter."""
+        """Test that device_class in configure_sensor has no default parameter."""
         tree = self._get_config_flow_tree()
-        func = self._get_function_node(tree, "async_step_reconfigure_sensor")
-        assert func is not None, "async_step_reconfigure_sensor not found"
+        func = self._get_function_node(tree, "async_step_configure_sensor")
+        assert func is not None, "async_step_configure_sensor not found"
 
         found, has_default = self._find_optional_field_in_function(
             func, "CONF_DEVICE_CLASS"
         )
-        assert found, "CONF_DEVICE_CLASS not found in async_step_reconfigure_sensor"
+        assert found, "CONF_DEVICE_CLASS not found in async_step_configure_sensor"
         assert not has_default, (
             "CONF_DEVICE_CLASS must not have default= parameter in "
-            "async_step_reconfigure_sensor (breaks clearing functionality)"
+            "async_step_configure_sensor (breaks clearing functionality)"
         )
 
     def test_reconfigure_sensor_state_class_has_no_default(self):
-        """Test that state_class in reconfigure_sensor has no default parameter."""
+        """Test that state_class in configure_sensor has no default parameter."""
         tree = self._get_config_flow_tree()
-        func = self._get_function_node(tree, "async_step_reconfigure_sensor")
-        assert func is not None, "async_step_reconfigure_sensor not found"
+        func = self._get_function_node(tree, "async_step_configure_sensor")
+        assert func is not None, "async_step_configure_sensor not found"
 
         found, has_default = self._find_optional_field_in_function(
             func, "CONF_STATE_CLASS"
         )
-        assert found, "CONF_STATE_CLASS not found in async_step_reconfigure_sensor"
+        assert found, "CONF_STATE_CLASS not found in async_step_configure_sensor"
         assert not has_default, (
             "CONF_STATE_CLASS must not have default= parameter in "
-            "async_step_reconfigure_sensor (breaks clearing functionality)"
+            "async_step_configure_sensor (breaks clearing functionality)"
         )
 
     def test_reconfigure_binary_sensor_device_class_has_no_default(self):
-        """Test that device_class in reconfigure_binary_sensor has no default parameter."""
+        """Test that device_class in configure_binary_sensor has no default parameter."""
         tree = self._get_config_flow_tree()
-        func = self._get_function_node(tree, "async_step_reconfigure_binary_sensor")
-        assert func is not None, "async_step_reconfigure_binary_sensor not found"
+        func = self._get_function_node(tree, "async_step_configure_binary_sensor")
+        assert func is not None, "async_step_configure_binary_sensor not found"
 
         found, has_default = self._find_optional_field_in_function(
             func, "CONF_DEVICE_CLASS"
         )
-        assert found, "CONF_DEVICE_CLASS not found in async_step_reconfigure_binary_sensor"
+        assert found, "CONF_DEVICE_CLASS not found in async_step_configure_binary_sensor"
         assert not has_default, (
             "CONF_DEVICE_CLASS must not have default= parameter in "
-            "async_step_reconfigure_binary_sensor (breaks clearing functionality)"
+            "async_step_configure_binary_sensor (breaks clearing functionality)"
         )
 
     def test_reconfigure_cover_device_class_has_no_default(self):
-        """Test that device_class in reconfigure_cover has no default parameter."""
+        """Test that device_class in configure_cover has no default parameter."""
         tree = self._get_config_flow_tree()
-        func = self._get_function_node(tree, "async_step_reconfigure_cover")
-        assert func is not None, "async_step_reconfigure_cover not found"
+        func = self._get_function_node(tree, "async_step_configure_cover")
+        assert func is not None, "async_step_configure_cover not found"
 
         found, has_default = self._find_optional_field_in_function(
             func, "CONF_DEVICE_CLASS"
         )
-        assert found, "CONF_DEVICE_CLASS not found in async_step_reconfigure_cover"
+        assert found, "CONF_DEVICE_CLASS not found in async_step_configure_cover"
         assert not has_default, (
             "CONF_DEVICE_CLASS must not have default= parameter in "
-            "async_step_reconfigure_cover (breaks clearing functionality)"
+            "async_step_configure_cover (breaks clearing functionality)"
         )
 
     def test_reconfigure_valve_device_class_has_no_default(self):
-        """Test that device_class in reconfigure_valve has no default parameter."""
+        """Test that device_class in configure_valve has no default parameter."""
         tree = self._get_config_flow_tree()
-        func = self._get_function_node(tree, "async_step_reconfigure_valve")
-        assert func is not None, "async_step_reconfigure_valve not found"
+        func = self._get_function_node(tree, "async_step_configure_valve")
+        assert func is not None, "async_step_configure_valve not found"
 
         found, has_default = self._find_optional_field_in_function(
             func, "CONF_DEVICE_CLASS"
         )
-        assert found, "CONF_DEVICE_CLASS not found in async_step_reconfigure_valve"
+        assert found, "CONF_DEVICE_CLASS not found in async_step_configure_valve"
         assert not has_default, (
             "CONF_DEVICE_CLASS must not have default= parameter in "
-            "async_step_reconfigure_valve (breaks clearing functionality)"
+            "async_step_configure_valve (breaks clearing functionality)"
         )
 
 
@@ -501,13 +502,13 @@ class TestDeviceAssignmentSupport:
             "async_step_configure_cover",
             "async_step_configure_valve",
             "async_step_configure_select",
-            "async_step_reconfigure_switch",
-            "async_step_reconfigure_sensor",
-            "async_step_reconfigure_binary_sensor",
-            "async_step_reconfigure_light",
-            "async_step_reconfigure_cover",
-            "async_step_reconfigure_valve",
-            "async_step_reconfigure_select",
+            "async_step_configure_switch",
+            "async_step_configure_sensor",
+            "async_step_configure_binary_sensor",
+            "async_step_configure_light",
+            "async_step_configure_cover",
+            "async_step_configure_valve",
+            "async_step_configure_select",
         ],
     )
     def test_device_assignment_fields_used_in_entity_forms(self, function_name: str):
@@ -519,156 +520,177 @@ class TestDeviceAssignmentSupport:
             f"{function_name} should include device assignment schema"
         )
 
-    def test_device_name_validation_error_exists(self):
-        """Ensure the device-name-required validation error key is present."""
-        tree = self._get_config_flow_tree()
-        assert any(
-            isinstance(node, ast.Constant) and node.value == "device_name_required"
-            for node in ast.walk(tree)
-        ), "device_name_required error key not found in config_flow.py"
+
+class _Flow(AdsEntitySubentryFlowHandler):
+    """Subentry flow bound to a fake hub entry, without a running HA."""
+
+    def __init__(self, entry, language: str = "en") -> None:
+        super().__init__()
+        self._test_entry = entry
+        self.hass = MagicMock()
+        self.hass.config.language = language
+        # The conftest shim's ConfigSubentryFlow is an empty stand-in.
+        self.add_suggested_values_to_schema = lambda schema, suggested: schema
+        self.async_show_form = lambda **kw: {"type": "form", **kw}
+        self.async_abort = lambda **kw: {"type": "abort", **kw}
+
+    @property
+    def entry(self):
+        return self._test_entry
+
+
+class _OptionsFlow(AdsOptionsFlowHandler):
+    """Options flow bound to a fake hub entry."""
+
+    def __init__(self, entry) -> None:
+        self._test_entry = entry
+        self.hass = MagicMock()
+        self.async_show_form = lambda **kw: {"type": "form", **kw}
+        self.async_abort = lambda **kw: {"type": "abort", **kw}
+        self.async_create_entry = lambda **kw: {"type": "create_entry", **kw}
+
+    @property
+    def entry(self):
+        return self._test_entry
+
+
+def _entry(entities, entry_id="entry-id"):
+    """Fake hub entry holding one "entities" subentry."""
+    subentry = SimpleNamespace(
+        data=MappingProxyType({"entities": entities}),
+        subentry_type="entity",
+        unique_id=SINGLE_SUBENTRY_UNIQUE_ID,
+    )
+    return SimpleNamespace(
+        entry_id=entry_id, title="ADS (hub)", subentries={"sub-1": subentry}
+    )
+
+
+def _device(registry_id, identifier, entry_id, name="Device", *, subentry_ids=()):
+    """Fake device registry entry usable in both device models."""
+    device = MagicMock()
+    device.id = registry_id
+    device.identifiers = {("ads_custom", identifier)}
+    device.name_by_user = None
+    device.name = name
+    # 2026.8+ model: one owning entry (and optionally subentry)
+    device.config_entry_id = entry_id
+    # pre-2026.8 model: direct and/or subentry associations
+    device.config_entries = {entry_id} if not subentry_ids else set()
+    device.config_entries_subentries = (
+        {entry_id: set(subentry_ids)} if subentry_ids else {}
+    )
+    return device
+
+
+def _registry(*devices):
+    registry = MagicMock()
+    registry.devices = {d.id: d for d in devices}
+    by_identifiers = {frozenset(d.identifiers): d for d in devices}
+    registry.async_get_device.side_effect = (
+        lambda identifiers: by_identifiers.get(frozenset(identifiers))
+    )
+    registry.async_get_device_by_identifier.side_effect = (
+        lambda identifier, entry_id: next(
+            (
+                d
+                for d in devices
+                if identifier in d.identifiers and d.config_entry_id == entry_id
+            ),
+            None,
+        )
+    )
+    return registry
 
 
 class TestResolveDeviceAssignment:
     """Tests for _resolve_device_assignment helper behavior."""
 
-    def test_new_entity_uses_its_own_unique_id(self):
-        """New entities should get their own registry device ID."""
-        user_input = {"name": "Temperature", "unique_id": "subentry-1"}
+    def _flow(self):
+        flow = _Flow(_entry([]))
+        flow._get_device_assignment_options = lambda: [
+            {"label": "Pump", "value": "dev-1"},
+            {"label": "Create new device", "value": DEVICE_OPTION_CREATE_NEW},
+        ]
+        return flow
 
-        result = AdsEntitySubentryFlowHandler._resolve_device_assignment(user_input)
-
-        assert result == "subentry-1"
-        assert user_input["entity_device_id"] == "subentry-1"
-        assert user_input["entity_device_name"] == "Temperature"
-
-    def test_reconfigure_legacy_reuses_existing_unique_id(self):
-        """Legacy reconfigure should keep the subentry's unique device ID."""
-        user_input = {"name": "Renamed Temperature"}
-        current_data = {"unique_id": "legacy-entity-id", "name": "Temperature"}
-
-        result = AdsEntitySubentryFlowHandler._resolve_device_assignment(
-            user_input,
-            current_data=current_data,
-        )
-
-        assert result == "legacy-entity-id"
-        assert user_input["entity_device_id"] == "legacy-entity-id"
-        assert user_input["entity_device_name"] == "Temperature"
-
-    def test_device_name_is_required_somewhere(self):
-        """Missing both device and entity names should fail validation."""
-        user_input = {}
-
-        result = AdsEntitySubentryFlowHandler._resolve_device_assignment(user_input)
-
-        assert result is None
-
-
-class TestLegacyDeviceRenameSync:
-    """Tests for device name synchronization during reconfigure."""
-
-    @pytest.mark.asyncio
-    async def test_reconfigure_sensor_updates_implicit_device_name_on_entity_rename(self):
-        """Renaming an implicit device should update the backing registry device."""
-        flow = AdsEntitySubentryFlowHandler()
-        flow._entity_data = {
-            "unique_id": "legacy-device",
-            "entity_type": "sensor",
-            "adsvar": "GVL.Test",
-            "name": "Legacy Entity",
+    def test_create_new_uses_typed_device_name(self):
+        user_input = {
+            "name": "Temperature",
+            "selected_device_id": DEVICE_OPTION_CREATE_NEW,
+            "entity_device_name": "  Boiler ",
         }
-        flow.hass = MagicMock()
-        flow._config_entry = MagicMock()
-        flow._config_entry.entry_id = "entry-id"
-        flow.handler = MagicMock(config_entry=flow._config_entry)
-        flow.hass.config_entries.async_update_subentry = MagicMock()
-        flow._get_reconfigure_subentry = MagicMock(return_value=MagicMock(unique_id="legacy-device"))
-        flow._update_device_name_if_changed = MagicMock()
-        flow.async_abort = MagicMock(return_value={"type": "abort"})
+        device_id, device_name = self._flow()._resolve_device_assignment(user_input)
 
-        result = await flow.async_step_reconfigure_sensor(
-            {
-                "adsvar": "GVL.Test",
-                "name": "Renamed Entity",
-            }
+        assert device_id and device_id != DEVICE_OPTION_CREATE_NEW
+        assert device_name == "Boiler"
+        # selection fields are consumed so they are not stored on the entity
+        assert "selected_device_id" not in user_input
+        assert "entity_device_name" not in user_input
+
+    def test_create_new_falls_back_to_entity_name_then_default(self):
+        flow = self._flow()
+        _, name = flow._resolve_device_assignment(
+            {"name": "Temperature", "selected_device_id": DEVICE_OPTION_CREATE_NEW}
         )
+        assert name == "Temperature"
+        _, name = flow._resolve_device_assignment({})
+        assert name == DEFAULT_NEW_DEVICE_NAME
 
-        assert result["type"] == "abort"
-        flow._update_device_name_if_changed.assert_called_once_with(
-            "legacy-device", "Legacy Entity", "Renamed Entity"
+    def test_each_new_device_gets_a_distinct_id(self):
+        flow = self._flow()
+        first, _ = flow._resolve_device_assignment({})
+        second, _ = flow._resolve_device_assignment({})
+        assert first != second
+
+    def test_existing_device_uses_registry_label_or_typed_name(self):
+        flow = self._flow()
+        assert flow._resolve_device_assignment({"selected_device_id": "dev-1"}) == (
+            "dev-1",
+            "Pump",
         )
-        flow.hass.config_entries.async_update_subentry.assert_called_once()
-        updated_data = flow.hass.config_entries.async_update_subentry.call_args.kwargs["data"]
-        assert updated_data["entity_device_id"] == "legacy-device"
-        assert updated_data["entity_device_name"] == "Legacy Entity"
-
-
-class TestHubOptionsFlowSupport:
-    """Tests for config-entry options flow support."""
-
-    def test_config_flow_returns_hub_options_flow_handler(self):
-        """Config flow should expose AdsOptionsFlowHandler for config entry options."""
-        flow = AdsConfigFlow.async_get_options_flow(MagicMock())
-        assert isinstance(flow, AdsOptionsFlowHandler)
+        assert flow._resolve_device_assignment(
+            {"selected_device_id": "dev-1", "entity_device_name": "Renamed"}
+        ) == ("dev-1", "Renamed")
 
 
 class TestDeviceRegistryMembershipHandling:
-    """Tests for device registry membership and naming behavior."""
+    """Tests for device registry lookups scoped to this hub."""
 
-    def test_device_selection_includes_subentry_linked_devices(self, monkeypatch):
-        """Devices linked only through subentries should still appear in the picker."""
-        flow = AdsOptionsFlowHandler()
-        flow._config_entry = MagicMock()
-        flow._config_entry.entry_id = "entry-id"
-        flow._config_entry.subentries = {
-            "subentry-1": MagicMock(
-                subentry_type="entity",
-                data={"entity_device_id": "subentry-device"},
-                unique_id="entity-1",
-                title="Subentry entity",
-            )
-        }
-        flow.hass = MagicMock()
+    def test_device_options_include_subentry_linked_devices_pre_2026_8(self, monkeypatch):
+        """Devices linked only through a subentry must appear in the picker."""
+        monkeypatch.setattr(compat, "SINGLE_CONFIG_ENTRY_DEVICES", False)
+        flow = _Flow(_entry([]))
+        registry = _registry(
+            _device("r1", "direct-device", "entry-id"),
+            _device("r2", "subentry-device", "entry-id", subentry_ids={"sub-1"}),
+            _device("r3", "foreign-device", "other-entry"),
+        )
+        monkeypatch.setattr(
+            "custom_components.ads_custom.config_flow.dr.async_get", lambda hass: registry
+        )
 
-        direct_device = MagicMock()
-        direct_device.id = "direct-registry-id"
-        direct_device.identifiers = {("ads_custom", "direct-device")}
-        direct_device.config_entries = {"entry-id"}
-        direct_device.config_entries_subentries = {}
-        direct_device.name_by_user = None
-        direct_device.name = "Direct device"
+        values = {o["value"] for o in flow._get_device_assignment_options()}
 
-        subentry_device = MagicMock()
-        subentry_device.id = "subentry-registry-id"
-        subentry_device.identifiers = {("ads_custom", "subentry-device")}
-        subentry_device.config_entries = set()
-        subentry_device.config_entries_subentries = {"entry-id": {"subentry-1"}}
-        subentry_device.name_by_user = None
-        subentry_device.name = "Subentry device"
-
-        foreign_device = MagicMock()
-        foreign_device.id = "foreign-registry-id"
-        foreign_device.identifiers = {("ads_custom", "foreign-device")}
-        foreign_device.config_entries = {"other-entry"}
-        foreign_device.config_entries_subentries = {}
-        foreign_device.name_by_user = None
-        foreign_device.name = "Foreign device"
-
-        registry = MagicMock()
-        registry.devices = {
-            direct_device.id: direct_device,
-            subentry_device.id: subentry_device,
-            foreign_device.id: foreign_device,
-        }
-
-        monkeypatch.setattr("custom_components.ads_custom.config_flow.dr.async_get", lambda hass: registry)
-
-        options = flow._get_device_selection_options()
-        values = {option["value"] for option in options}
-
-        assert "direct-device" in values
-        assert "subentry-device" in values
+        assert {"direct-device", "subentry-device", DEVICE_OPTION_CREATE_NEW} <= values
         assert "foreign-device" not in values
+
+    def test_device_options_scoped_to_owning_entry_2026_8(self, monkeypatch):
+        monkeypatch.setattr(compat, "SINGLE_CONFIG_ENTRY_DEVICES", True)
+        flow = _Flow(_entry([]))
+        registry = _registry(
+            _device("r1", "mine", "entry-id", name="Zeta"),
+            _device("r2", "mine-too", "entry-id", name="Alpha"),
+            _device("r3", "foreign", "other-entry"),
+        )
+        monkeypatch.setattr(
+            "custom_components.ads_custom.config_flow.dr.async_get", lambda hass: registry
+        )
+
+        options = flow._get_device_assignment_options()
+
+        # sorted by label, "create new" always last
+        assert [o["value"] for o in options] == ["mine-too", "mine", DEVICE_OPTION_CREATE_NEW]
 
     def test_resolve_device_name_prefers_existing_registry_name(self, monkeypatch):
         """Existing devices should keep their registry name instead of the fallback."""
@@ -694,110 +716,158 @@ class TestDeviceRegistryMembershipHandling:
         assert to_suggested_object_id("Straße") == "strasse"
 
 
-class TestDeleteEmptyDevicesSupport:
-    """Tests for bulk empty-device cleanup in the hub options flow."""
+class TestDeleteEmptyDevices:
+    """Bulk deletion of devices that no entity is assigned to."""
 
-    def test_device_actions_menu_includes_delete_all_empty_devices(self):
-        """The device actions menu should expose the bulk delete action."""
-        config_flow_path = Path(__file__).parent.parent / "custom_components" / "ads_custom" / "config_flow.py"
-        with open(config_flow_path, "r", encoding="utf-8") as file:
-            source = file.read()
+    ENTITIES = [{"unique_id": "e1", "name": "E1", "entity_device_id": "assigned-device"}]
 
-        assert "Delete all empty devices" in source
-        assert "OPTION_DELETE_EMPTY_DEVICES" in source
+    def _setup(self, monkeypatch, single_entry_model):
+        monkeypatch.setattr(compat, "SINGLE_CONFIG_ENTRY_DEVICES", single_entry_model)
+        flow = _OptionsFlow(_entry(self.ENTITIES))
+        assigned = _device("r-assigned", "assigned-device", "entry-id")
+        empty = _device("r-empty", "empty-device", "entry-id", name="Empty one")
+        other = _device("r-other", "other-device", "other-entry")
+        registry = _registry(assigned, empty, other)
+        monkeypatch.setattr(
+            "custom_components.ads_custom.config_flow.dr.async_get", lambda hass: registry
+        )
+        return flow, registry, empty
 
-    def test_delete_empty_devices_removes_only_unassigned_devices(self, monkeypatch):
-        """Bulk deletion should only remove devices that have no entity subentries."""
-        flow = AdsOptionsFlowHandler()
-        flow._config_entry = MagicMock()
-        flow._config_entry.entry_id = "entry-id"
-        flow._config_entry.subentries = {
-            "assigned": MagicMock(
-                subentry_type="entity",
-                data={"entity_device_id": "assigned-device"},
-                unique_id="assigned-entity",
-                title="Assigned entity",
-            )
-        }
-        flow.hass = MagicMock()
+    def test_lists_only_unassigned_devices_of_this_hub(self, monkeypatch):
+        flow, _, _ = self._setup(monkeypatch, True)
+        assert flow._empty_device_ids() == ["empty-device"]
+        assert flow._empty_device_names() == ["Empty one"]
 
-        assigned_device = MagicMock()
-        assigned_device.id = "assigned-registry-id"
-        assigned_device.identifiers = {("ads_custom", "assigned-device")}
-        assigned_device.config_entries = {"entry-id"}
+    def test_delete_removes_device_2026_8(self, monkeypatch):
+        flow, registry, empty = self._setup(monkeypatch, True)
 
-        empty_device = MagicMock()
-        empty_device.id = "empty-registry-id"
-        empty_device.identifiers = {("ads_custom", "empty-device")}
-        empty_device.config_entries = {"entry-id"}
+        assert flow._delete_empty_devices() == 1
 
-        other_entry_device = MagicMock()
-        other_entry_device.id = "other-registry-id"
-        other_entry_device.identifiers = {("ads_custom", "other-device")}
-        other_entry_device.config_entries = {"other-entry"}
+        registry.async_remove_device.assert_called_once_with(empty.id)
 
-        registry = MagicMock()
-        registry.devices = {
-            assigned_device.id: assigned_device,
-            empty_device.id: empty_device,
-            other_entry_device.id: other_entry_device,
-        }
-        registry.async_get_device.side_effect = lambda identifiers: {
-            frozenset({("ads_custom", "assigned-device")}): assigned_device,
-            frozenset({("ads_custom", "empty-device")}): empty_device,
-            frozenset({("ads_custom", "other-device")}): other_entry_device,
-        }.get(frozenset(identifiers))
+    def test_delete_detaches_entry_pre_2026_8(self, monkeypatch):
+        flow, registry, empty = self._setup(monkeypatch, False)
 
-        monkeypatch.setattr("custom_components.ads_custom.config_flow.dr.async_get", lambda hass: registry)
+        assert flow._delete_empty_devices() == 1
 
-        deleted_count = flow._delete_empty_devices()
-
-        assert deleted_count == 1
         registry.async_update_device.assert_called_once_with(
-            empty_device.id,
-            remove_config_entry_id="entry-id",
+            empty.id, remove_config_entry_id="entry-id"
         )
 
-    def test_delete_empty_devices_option_constant_has_expected_value(self):
-        """The bulk delete action constant should remain stable."""
-        assert OPTION_DELETE_EMPTY_DEVICES == "__delete_empty_devices__"
+    async def test_options_flow_deletes_when_requested(self, monkeypatch):
+        flow, registry, empty = self._setup(monkeypatch, True)
+        result = await flow.async_step_init({"delete_empty_devices": True})
+        assert result == {"type": "abort", "reason": "empty_devices_deleted"}
+        registry.async_remove_device.assert_called_once_with(empty.id)
 
-
-class TestDeviceActionsSupport:
-    """Tests for the simplified device actions flow."""
-
-    def test_device_actions_menu_includes_add_entity_action(self):
-        """The device actions menu should expose grouped-device entity addition."""
-        config_flow_path = Path(__file__).parent.parent / "custom_components" / "ads_custom" / "config_flow.py"
-        with open(config_flow_path, "r", encoding="utf-8") as file:
-            source = file.read()
-
-        assert "Add entity" in source
-        assert OPTION_ADD_ENTITY == "__add_entity__"
-
-    def test_device_actions_menu_no_longer_includes_move_entities_action(self):
-        """The device actions menu should no longer advertise shared-device moves."""
-        config_flow_path = Path(__file__).parent.parent / "custom_components" / "ads_custom" / "config_flow.py"
-        with open(config_flow_path, "r", encoding="utf-8") as file:
-            source = file.read()
-
-        assert "Move entities to this device" not in source
-
-    def test_move_entities_constant_is_retained_for_legacy_configs(self):
-        """The old move constant remains defined for compatibility, even though the UI no longer uses it."""
-        assert OPTION_MOVE_ENTITIES == "__move_entities__"
-
-    @pytest.mark.asyncio
-    async def test_device_actions_ignores_stale_move_requests(self):
-        """A stale move request should not route into a bulk move flow."""
-        flow = AdsOptionsFlowHandler()
-        flow._selected_device_id = "target-device"
-        flow._device_name_for_id = MagicMock(return_value="Target device")
-        flow._device_entities_map = MagicMock(return_value={})
-        flow._entity_select_options = MagicMock(return_value=[])
-        flow.async_step_move_entities = AsyncMock()
-
-        result = await flow.async_step_device_actions({"device_action": OPTION_MOVE_ENTITIES})
-
+    async def test_options_flow_reports_nothing_to_delete(self, monkeypatch):
+        monkeypatch.setattr(compat, "SINGLE_CONFIG_ENTRY_DEVICES", True)
+        flow = _OptionsFlow(_entry(self.ENTITIES))
+        registry = _registry(_device("r1", "assigned-device", "entry-id"))
+        monkeypatch.setattr(
+            "custom_components.ads_custom.config_flow.dr.async_get", lambda hass: registry
+        )
+        result = await flow.async_step_init({"delete_empty_devices": True})
         assert result["type"] == "form"
-        flow.async_step_move_entities.assert_not_awaited()
+        assert result["errors"] == {"base": "no_empty_devices"}
+
+    async def test_options_flow_shows_device_tree(self, monkeypatch):
+        flow, _, _ = self._setup(monkeypatch, True)
+        result = await flow.async_step_init()
+        assert result["step_id"] == "init"
+        tree = result["description_placeholders"]["device_map"]
+        assert "ADS (hub)" in tree and "E1" in tree
+
+
+class TestSelectEntityStep:
+    """The "manage entities" step: edit and delete."""
+
+    ENTITIES = [
+        {"unique_id": "u-b", "name": "Beta", "entity_type": "switch", "adsvar": "GVL.b",
+         "entity_device_id": "dev-1"},
+        {"unique_id": "u-a", "name": "Alpha", "entity_type": "sensor", "adsvar": "GVL.a",
+         "entity_device_id": "dev-1"},
+    ]
+
+    def _flow(self, entities=None):
+        flow = _Flow(_entry(self.ENTITIES if entities is None else entities))
+        flow._get_device_assignment_options = lambda: [
+            {"label": "Pump", "value": "dev-1"},
+            {"label": "Create new device", "value": DEVICE_OPTION_CREATE_NEW},
+        ]
+        return flow
+
+    async def test_reconfigure_entry_point_lists_entities(self):
+        result = await self._flow().async_step_reconfigure()
+        assert result["step_id"] == "select_entity"
+
+    async def test_no_entities_aborts(self):
+        result = await self._flow([]).async_step_select_entity()
+        assert result == {"type": "abort", "reason": "no_entities"}
+
+    async def test_missing_selection_is_an_error(self):
+        result = await self._flow().async_step_select_entity({})
+        assert result["errors"] == {"base": "no_entity_selected"}
+
+    async def test_unknown_entity_is_an_error(self):
+        result = await self._flow().async_step_select_entity(
+            {"selected_entity_unique_id": "nope"}
+        )
+        assert result["errors"] == {"base": "entity_not_found"}
+
+    async def test_edit_opens_form_for_entity_type_and_keeps_unique_id(self):
+        flow = self._flow()
+        result = await flow.async_step_select_entity(
+            {"selected_entity_unique_id": "u-b"}
+        )
+        assert result["step_id"] == "configure_switch"
+        assert flow._editing_unique_id == "u-b"
+        assert flow._duplicating is False
+        assert flow._entity_data["name"] == "Beta"
+
+    async def test_delete_removes_entity(self, monkeypatch):
+        removed = []
+        monkeypatch.setattr(
+            "custom_components.ads_custom.config_flow.async_remove_entity_from_single_subentry",
+            lambda hass, entry, uid: removed.append(uid),
+        )
+        result = await self._flow().async_step_select_entity(
+            {"selected_entity_unique_id": "u-a", "delete_entity": True}
+        )
+        assert result == {"type": "abort", "reason": "entity_deleted"}
+        assert removed == ["u-a"]
+
+    async def test_unsupported_entity_type_aborts(self):
+        flow = self._flow([{"unique_id": "x", "name": "X", "entity_type": "weird"}])
+        result = await flow.async_step_select_entity({"selected_entity_unique_id": "x"})
+        assert result == {"type": "abort", "reason": "entity_type_not_supported"}
+
+    async def test_options_are_sorted_by_name_with_type(self):
+        result = await self._flow().async_step_select_entity()
+        schema = result["data_schema"].schema
+        selector_obj = next(v for k, v in schema.items() if k == "selected_entity_unique_id")
+        labels = [o["label"] for o in selector_obj.config["options"]]
+        assert labels == ["Alpha (Sensor)", "Beta (Switch)"]
+
+    async def test_edit_save_replaces_entity_in_place(self, monkeypatch):
+        flow = self._flow()
+        replaced = []
+        monkeypatch.setattr(
+            "custom_components.ads_custom.config_flow.async_replace_entity_in_single_subentry",
+            lambda hass, entry, uid, data: replaced.append((uid, data)),
+        )
+        flow._editing_unique_id = "u-b"
+        result = flow._save_entity(
+            entity_type="switch",
+            user_input={"name": "Beta2", "adsvar": "GVL.b", "selected_device_id": "dev-1"},
+        )
+        assert result == {"type": "abort", "reason": "reconfigure_successful"}
+        uid, data = replaced[0]
+        assert uid == "u-b" and data["unique_id"] == "u-b"
+        assert data["name"] == "Beta2" and data["entity_device_id"] == "dev-1"
+
+
+class TestHubOptionsFlowSupport:
+    def test_config_flow_returns_hub_options_flow_handler(self):
+        flow = AdsConfigFlow.async_get_options_flow(MagicMock())
+        assert isinstance(flow, AdsOptionsFlowHandler)

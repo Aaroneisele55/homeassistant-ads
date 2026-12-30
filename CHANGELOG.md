@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Duplicate an ADS entity: in the "Entities" subentry (Manage ADS Entities) tick "Duplicate selected entity". A prefilled form for the copy opens (name gets a "(copy)"/"(Kopie)" suffix); it is saved as a new entity with its own unique ID, the original stays untouched.
+
+### Changed
+- Opening the ADS connection, the `write_data_by_name` service and the shutdown on Home Assistant stop no longer block the event loop.
+- `write_data_by_name` looks up the loaded ADS connection when called instead of being bound to the first hub that was set up.
+- Notification callback no longer waits for the hub lock and no longer rebuilds its type table on every update.
+
+### Fixed
+- Shutting a hub down twice (entry unload plus HA stop) no longer errors, and a hub that was shut down is never reconnected.
+- Stop listeners no longer pile up on every config entry reload.
+- Debug logging of non-integer values (float, string, bool) no longer produces logging errors.
+
 ## [1.2.35] - 2026-10-08
 
 

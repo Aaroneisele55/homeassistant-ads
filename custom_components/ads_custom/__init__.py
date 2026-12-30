@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import logging
 import uuid
 from types import MappingProxyType
@@ -22,7 +21,8 @@ from homeassistant.const import (
     CONF_UNIT_OF_MEASUREMENT,
     EVENT_HOMEASSISTANT_STOP,
 )
-from homeassistant.core import Event, HomeAssistant, ServiceCall
+from homeassistant.core import Event, HomeAssistant, ServiceCall, callback
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.helpers.device_registry import EVENT_DEVICE_REGISTRY_UPDATED
 
@@ -183,18 +183,25 @@ SCHEMA_SERVICE_WRITE_DATA_BY_NAME = vol.Schema(
 )
 
 
+def _open_hub(net_id: str, port: int, ip_address: str | None) -> AdsHub:
+    """Create the pyads client and open the hub (blocking, run in executor)."""
+    return AdsHub(pyads.Connection(net_id, port, ip_address))
+
+
 async def _async_setup_connection(
-    hass: HomeAssistant, config_data: dict, storage_key: str
+    hass: HomeAssistant,
+    config_data: dict,
+    storage_key: str,
+    entry: ConfigEntry | None = None,
 ) -> bool:
     """Set up an ADS connection from configuration data."""
     net_id = config_data[CONF_DEVICE]
     ip_address = config_data.get(CONF_IP_ADDRESS)
     port = config_data.get(CONF_PORT, 48898)
 
-    client = pyads.Connection(net_id, port, ip_address)
-
     try:
-        ads = AdsHub(client)
+        # Opening the ADS connection is blocking network I/O.
+        ads = await hass.async_add_executor_job(_open_hub, net_id, port, ip_address)
     except pyads.ADSError as err:
         _LOGGER.error(
             "Could not connect to ADS host (netid=%s, ip=%s, port=%s): %s",
@@ -210,12 +217,17 @@ async def _async_setup_connection(
 
     async def async_shutdown_handler(event):
         """Shutdown ADS connection."""
-        ads.shutdown()
+        await hass.async_add_executor_job(ads.shutdown)
 
-    hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, async_shutdown_handler)
+    unsub_stop = hass.bus.async_listen_once(
+        EVENT_HOMEASSISTANT_STOP, async_shutdown_handler
+    )
+    if entry is not None:
+        # Drop the listener together with the entry so reloads do not pile up
+        # listeners that keep old (already closed) hubs alive.
+        entry.async_on_unload(unsub_stop)
 
-    # Register services
-    await _async_register_services(hass, ads)
+    _async_register_services(hass)
 
     return True
 
@@ -673,7 +685,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     await _async_migrate_entity_config_entries_for_hub(hass, entry)
 
     # Set up the ADS connection
-    success = await _async_setup_connection(hass, entry.data, entry.entry_id)
+    success = await _async_setup_connection(
+        hass, entry.data, entry.entry_id, entry
+    )
     if not success:
         return False
 
@@ -727,37 +741,48 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     return True
 
 
-async def _async_register_services(hass: HomeAssistant, ads: AdsHub) -> None:
-    """Register ADS services (thread-safe)."""
-    # Store registration state in hass.data instead of global variable
-    if "_services_registered" not in hass.data[DOMAIN]:
-        hass.data[DOMAIN]["_services_lock"] = asyncio.Lock()
-        hass.data[DOMAIN]["_services_registered"] = False
+def _get_loaded_hub(hass: HomeAssistant) -> AdsHub | None:
+    """Return a currently loaded hub, preferring the legacy "connection" one."""
+    domain_data = hass.data.get(DOMAIN, {})
+    hub = domain_data.get("connection")
+    if isinstance(hub, AdsHub):
+        return hub
+    return next((v for v in domain_data.values() if isinstance(v, AdsHub)), None)
 
-    async with hass.data[DOMAIN]["_services_lock"]:
-        if hass.data[DOMAIN]["_services_registered"]:
-            return
 
-        async def handle_write_data_by_name(call: ServiceCall) -> None:
-            """Write a value to the connected ADS device."""
-            ads_var: str = call.data[CONF_ADS_VAR]
-            ads_type: AdsType = call.data[CONF_ADS_TYPE]
-            value: int = call.data[CONF_ADS_VALUE]
+@callback
+def _async_register_services(hass: HomeAssistant) -> None:
+    """Register the ADS services once.
 
-            try:
-                ads.write_by_name(ads_var, value, ADS_TYPEMAP[ads_type])
-            except pyads.ADSError as err:
-                _LOGGER.error(err)
+    The handler looks up the hub when it is called instead of capturing the
+    hub that happened to be set up first, so it keeps working after that hub
+    was reloaded or removed.
+    """
+    if hass.services.has_service(DOMAIN, SERVICE_WRITE_DATA_BY_NAME):
+        return
 
-        hass.services.async_register(
-            DOMAIN,
-            SERVICE_WRITE_DATA_BY_NAME,
-            handle_write_data_by_name,
-            schema=SCHEMA_SERVICE_WRITE_DATA_BY_NAME,
+    async def handle_write_data_by_name(call: ServiceCall) -> None:
+        """Write a value to the connected ADS device."""
+        ads = _get_loaded_hub(hass)
+        if ads is None:
+            raise HomeAssistantError("No ADS connection is currently loaded")
+
+        ads_var: str = call.data[CONF_ADS_VAR]
+        ads_type: AdsType = call.data[CONF_ADS_TYPE]
+        value: int = call.data[CONF_ADS_VALUE]
+
+        # write_by_name is blocking network I/O and logs ADS errors itself.
+        await hass.async_add_executor_job(
+            ads.write_by_name, ads_var, value, ADS_TYPEMAP[ads_type]
         )
 
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_WRITE_DATA_BY_NAME,
+        handle_write_data_by_name,
+        schema=SCHEMA_SERVICE_WRITE_DATA_BY_NAME,
+    )
 
-        hass.data[DOMAIN]["_services_registered"] = True
 
 # Ensure config_flow is imported so subentry flow handler is registered
 try:

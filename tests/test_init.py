@@ -9,6 +9,7 @@ import pytest
 import voluptuous as vol
 
 from custom_components.ads_custom.const import (
+    SINGLE_SUBENTRY_UNIQUE_ID,
     CONF_ADS_VAR,
     CONF_ENTITY_DEVICE_ID,
     CONF_ENTITY_DEVICE_NAME,
@@ -209,22 +210,25 @@ class TestLegacyDefaultDeviceMigration:
             _async_migrate_legacy_unassigned_entities_to_default_device,
         )
 
-        subentry_unassigned = MagicMock()
-        subentry_unassigned.subentry_type = SUBENTRY_TYPE_ENTITY
-        subentry_unassigned.data = {"name": "Legacy Entity"}
-
-        subentry_assigned = MagicMock()
-        subentry_assigned.subentry_type = SUBENTRY_TYPE_ENTITY
-        subentry_assigned.data = {CONF_ENTITY_DEVICE_ID: "existing-device"}
+        subentry = MagicMock()
+        subentry.subentry_type = SUBENTRY_TYPE_ENTITY
+        subentry.unique_id = SINGLE_SUBENTRY_UNIQUE_ID
+        subentry.data = {
+            "entities": [
+                {"name": "Legacy Entity", "unique_id": "legacy"},
+                {
+                    "name": "Assigned",
+                    "unique_id": "assigned",
+                    CONF_ENTITY_DEVICE_ID: "existing-device",
+                },
+            ]
+        }
 
         hub_entry = MagicMock()
         hub_entry.entry_id = "hub-entry-id"
         hub_entry.title = "ADS (Hub)"
         hub_entry.data = {}
-        hub_entry.subentries = {
-            "legacy-subentry": subentry_unassigned,
-            "assigned-subentry": subentry_assigned,
-        }
+        hub_entry.subentries = {"entities-subentry": subentry}
 
         hass = MagicMock()
         hass.config_entries.async_entries.return_value = [hub_entry]
@@ -235,12 +239,11 @@ class TestLegacyDefaultDeviceMigration:
         _, updated_subentry = hass.config_entries.async_update_subentry.call_args.args[:2]
         updated_data = hass.config_entries.async_update_subentry.call_args.kwargs["data"]
 
-        assert updated_subentry is subentry_unassigned
-        assert (
-            updated_data[CONF_ENTITY_DEVICE_ID]
-            == "hub-entry-id-default-device"
-        )
-        assert updated_data[CONF_ENTITY_DEVICE_NAME] == "Default ADS Device"
+        assert updated_subentry is subentry
+        legacy, assigned = updated_data["entities"]
+        assert legacy[CONF_ENTITY_DEVICE_ID] == "hub-entry-id-default-device"
+        assert legacy[CONF_ENTITY_DEVICE_NAME] == "Default ADS Device"
+        assert assigned[CONF_ENTITY_DEVICE_ID] == "existing-device"
 
 
 class Test20268DeviceMigration:
@@ -261,7 +264,7 @@ class Test20268DeviceMigration:
 
         subentry = MagicMock()
         subentry.subentry_type = SUBENTRY_TYPE_ENTITY
-        subentry.unique_id = "shared-device-id"
+        subentry.unique_id = SINGLE_SUBENTRY_UNIQUE_ID
         subentry.title = "Shared Device"
         subentry.data = {
             CONF_ENTITY_DEVICE_ID: "shared-device-id",
@@ -308,17 +311,22 @@ class Test20268DeviceMigration:
 
     @pytest.mark.asyncio
     async def test_existing_entity_device_ids_are_rewritten_to_subentry_ids(self, monkeypatch):
-        """Legacy flat subentries should be normalized into grouped entity lists."""
+        """Devices referenced by entities are associated with the entities subentry."""
         from custom_components.ads_custom import _async_migrate_entity_config_entries_for_hub
         import custom_components.ads_custom.device_registry_compat as compat
 
         subentry = MagicMock()
         subentry.subentry_type = SUBENTRY_TYPE_ENTITY
-        subentry.unique_id = "subentry-unique-id"
-        subentry.title = "Legacy Entity"
+        subentry.unique_id = SINGLE_SUBENTRY_UNIQUE_ID
+        subentry.title = "Entities"
         subentry.data = {
-            CONF_ENTITY_DEVICE_ID: "shared-device-id",
-            "name": "Legacy Entity",
+            "entities": [
+                {
+                    CONF_ENTITY_DEVICE_ID: "shared-device-id",
+                    "name": "Legacy Entity",
+                    "unique_id": "legacy",
+                }
+            ]
         }
 
         hub_entry = MagicMock()
@@ -350,8 +358,11 @@ class Test20268DeviceMigration:
         device_registry.async_get_device_by_identifier.assert_called_once_with(
             (DOMAIN, "shared-device-id"), "hub-entry-id"
         )
-        hass.config_entries.async_update_subentry.assert_called_once()
-        updated_data = hass.config_entries.async_update_subentry.call_args.kwargs["data"]
-        assert updated_data[CONF_ENTITY_DEVICE_ID] == "shared-device-id"
-        assert updated_data[CONF_ENTITY_DEVICE_NAME] == "Legacy Entity"
-        assert updated_data["entities"][0]["name"] == "Legacy Entity"
+        # The device is moved onto the single entities subentry; the stored
+        # entity config itself is left untouched.
+        device_registry.async_update_device.assert_called_once_with(
+            device.id,
+            new_config_entry_id="hub-entry-id",
+            new_config_subentry_id="subentry-id",
+        )
+        hass.config_entries.async_update_subentry.assert_not_called()

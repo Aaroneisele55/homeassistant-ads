@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from copy import deepcopy
 from typing import Any, Iterable, TYPE_CHECKING
 
 from homeassistant.config_entries import ConfigEntry, ConfigSubentry
@@ -60,6 +61,29 @@ def with_entity_configs(
     if device_name is not None:
         new_data[CONF_ENTITY_DEVICE_NAME] = device_name
     return new_data
+
+
+def build_duplicate_entity_config(
+    entity: dict[str, Any], name_suffix: str = " (copy)"
+) -> dict[str, Any]:
+    """Return a copy of an entity config that can be saved as a new entity.
+
+    The copy keeps every setting (ADS variables, options, device assignment,
+    ...) but drops the ``unique_id`` so the config flow assigns a fresh one on
+    save, and marks the name so the copy is easy to tell apart from the
+    original. The input is never modified.
+    """
+    duplicate = deepcopy(
+        {
+            key: value
+            for key, value in entity.items()
+            if key not in (CONF_UNIQUE_ID, "unique_id")
+        }
+    )
+    name = duplicate.get(CONF_NAME)
+    if isinstance(name, str) and name:
+        duplicate[CONF_NAME] = f"{name}{name_suffix}"
+    return duplicate
 
 
 def get_single_entities_subentry(entry: ConfigEntry) -> ConfigSubentry | None:
