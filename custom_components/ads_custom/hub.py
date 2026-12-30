@@ -18,6 +18,27 @@ NotificationItem = namedtuple(  # noqa: PYI024
 )
 
 
+# struct formats for the PLC types delivered through device notifications.
+# Built once at import time: the notification callback is a hot path.
+_UNPACK_FORMATS = {
+    pyads.PLCTYPE_BYTE: "<B",  # BYTE is unsigned (0-255)
+    pyads.PLCTYPE_INT: "<h",
+    pyads.PLCTYPE_UINT: "<H",
+    pyads.PLCTYPE_SINT: "<b",  # SINT is signed (-128 to 127)
+    pyads.PLCTYPE_USINT: "<B",
+    pyads.PLCTYPE_DINT: "<i",
+    pyads.PLCTYPE_UDINT: "<I",
+    pyads.PLCTYPE_WORD: "<H",
+    pyads.PLCTYPE_DWORD: "<I",
+    pyads.PLCTYPE_LREAL: "<d",
+    pyads.PLCTYPE_REAL: "<f",
+    pyads.PLCTYPE_TOD: "<i",  # Treat as DINT
+    pyads.PLCTYPE_DATE: "<i",  # Treat as DINT
+    pyads.PLCTYPE_DT: "<i",  # Treat as DINT
+    pyads.PLCTYPE_TIME: "<i",  # Treat as DINT
+}
+
+
 class AdsHub:
     """Representation of an ADS connection."""
 
@@ -32,12 +53,17 @@ class AdsHub:
         self._notification_subscriptions = {}
         self._next_subscription_id = 1
         self._lock = threading.Lock()
+        self._closed = False
 
     def shutdown(self, *args, **kwargs):
-        """Shutdown ADS connection."""
+        """Shutdown ADS connection (idempotent)."""
+
+        if self._closed:
+            return
+        self._closed = True
 
         _LOGGER.debug("Shutting down ADS")
-        for notification_item in self._notification_items.values():
+        for notification_item in list(self._notification_items.values()):
             _LOGGER.debug(
                 "Deleting device notification %d, %d",
                 notification_item.hnotify,
@@ -49,6 +75,8 @@ class AdsHub:
                 )
             except pyads.ADSError as err:
                 _LOGGER.error(err)
+        self._notification_items.clear()
+        self._notification_subscriptions.clear()
         try:
             self._client.close()
         except pyads.ADSError as err:
@@ -70,6 +98,9 @@ class AdsHub:
 
     def _reconnect_locked(self):
         """Reconnect ADS client and restore notifications while lock is held."""
+        if self._closed:
+            # Never resurrect a connection that was shut down on purpose.
+            return False
         _LOGGER.warning("ADS connection lost; attempting reconnect")
         try:
             self._client.close()
@@ -176,9 +207,10 @@ class AdsHub:
         )
         data = (ctypes.c_ubyte * data_size).from_address(data_address)
 
-        # Acquire notification item
-        with self._lock:
-            notification_item = self._notification_items.get(hnotify)
+        # dict.get is atomic; do not take self._lock here. That lock is held
+        # for the whole duration of blocking reads/writes (and reconnects), and
+        # the pyads notification thread must not stall behind them.
+        notification_item = self._notification_items.get(hnotify)
 
         if not notification_item:
             _LOGGER.error("Unknown device notification handle: %d", hnotify)
@@ -186,23 +218,6 @@ class AdsHub:
 
         # Data parsing based on PLC data type
         plc_datatype = notification_item.plc_datatype
-        unpack_formats = {
-            pyads.PLCTYPE_BYTE: "<B",  # BYTE is unsigned (0-255)
-            pyads.PLCTYPE_INT: "<h",
-            pyads.PLCTYPE_UINT: "<H",
-            pyads.PLCTYPE_SINT: "<b",  # SINT is signed (-128 to 127)
-            pyads.PLCTYPE_USINT: "<B",
-            pyads.PLCTYPE_DINT: "<i",
-            pyads.PLCTYPE_UDINT: "<I",
-            pyads.PLCTYPE_WORD: "<H",
-            pyads.PLCTYPE_DWORD: "<I",
-            pyads.PLCTYPE_LREAL: "<d",
-            pyads.PLCTYPE_REAL: "<f",
-            pyads.PLCTYPE_TOD: "<i",  # Treat as DINT
-            pyads.PLCTYPE_DATE: "<i",  # Treat as DINT
-            pyads.PLCTYPE_DT: "<i",  # Treat as DINT
-            pyads.PLCTYPE_TIME: "<i",  # Treat as DINT
-        }
 
         if plc_datatype == pyads.PLCTYPE_BOOL:
             value = bool(struct.unpack("<?", bytearray(data))[0])
@@ -210,8 +225,8 @@ class AdsHub:
             value = (
                 bytearray(data).split(b"\x00", 1)[0].decode("utf-8", errors="ignore")
             )
-        elif plc_datatype in unpack_formats:
-            value = struct.unpack(unpack_formats[plc_datatype], bytearray(data))[0]
+        elif plc_datatype in _UNPACK_FORMATS:
+            value = struct.unpack(_UNPACK_FORMATS[plc_datatype], bytearray(data))[0]
         else:
             value = bytearray(data)
             _LOGGER.warning("No callback available for this datatype")

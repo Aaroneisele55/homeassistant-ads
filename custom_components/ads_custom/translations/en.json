@@ -222,9 +222,10 @@
         },
         "select_entity": {
           "title": "Manage Entities",
-          "description": "Select an entity to edit or delete.",
+          "description": "Select an entity to edit, duplicate or delete.",
           "data": {
             "selected_entity_unique_id": "Entity",
+            "duplicate_entity": "Duplicate selected entity (opens a prefilled form for the copy)",
             "delete_entity": "Delete selected entity"
           }
         }
@@ -234,14 +235,16 @@
         "no_options": "Select must have at least one option",
         "no_entity_selected": "Select an entity.",
         "entity_not_found": "The selected entity no longer exists.",
-        "device_name_required": "A device name is required when creating a new device"
+        "device_name_required": "A device name is required when creating a new device",
+        "conflicting_actions": "Choose either duplicate or delete, not both."
       },
       "abort": {
         "entity_type_not_supported": "This entity type is not yet supported",
         "reconfigure_successful": "Entity updated successfully",
         "entity_added": "Entity added successfully",
         "entity_deleted": "Entity deleted successfully",
-        "no_entities": "There are no entities to manage yet"
+        "no_entities": "There are no entities to manage yet",
+        "entity_duplicated": "Entity duplicated successfully"
       }
     }
   },

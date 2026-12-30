@@ -222,9 +222,10 @@
         },
         "select_entity": {
           "title": "Entitäten verwalten",
-          "description": "Wählen Sie eine Entität zum Bearbeiten oder Löschen aus.",
+          "description": "Wählen Sie eine Entität zum Bearbeiten, Duplizieren oder Löschen aus.",
           "data": {
             "selected_entity_unique_id": "Entität",
+            "duplicate_entity": "Ausgewählte Entität duplizieren (öffnet ein vorausgefülltes Formular für die Kopie)",
             "delete_entity": "Ausgewählte Entität löschen"
           }
         }
@@ -234,14 +235,16 @@
         "no_options": "Auswahl muss mindestens eine Option haben",
         "device_name_required": "Beim Erstellen eines neuen Geräts ist ein Gerätename erforderlich",
         "no_entity_selected": "Wählen Sie eine Entität aus.",
-        "entity_not_found": "Die ausgewählte Entität existiert nicht mehr."
+        "entity_not_found": "Die ausgewählte Entität existiert nicht mehr.",
+        "conflicting_actions": "Wählen Sie entweder Duplizieren oder Löschen, nicht beides."
       },
       "abort": {
         "entity_type_not_supported": "Dieser Entitätstyp wird noch nicht unterstützt",
         "reconfigure_successful": "Entität erfolgreich aktualisiert",
         "entity_added": "Entität erfolgreich hinzugefügt",
         "entity_deleted": "Entität erfolgreich gelöscht",
-        "no_entities": "Es gibt noch keine Entitäten zu verwalten"
+        "no_entities": "Es gibt noch keine Entitäten zu verwalten",
+        "entity_duplicated": "Entität erfolgreich dupliziert"
       }
     }
   },

@@ -105,21 +105,17 @@ class AdsEntity(Entity):
 
         def update(name, value):
             """Handle device notifications."""
-            _LOGGER.debug("Variable %s changed its value to %d", name, value)
+            _LOGGER.debug("Variable %s changed its value to %s", name, value)
 
             if factor is None:
                 self._state_dict[state_key] = value
             else:
                 self._state_dict[state_key] = value / factor
 
-            asyncio.run_coroutine_threadsafe(async_event_set(), self.hass.loop)
+            self.hass.loop.call_soon_threadsafe(event.set)
             self.schedule_update_ha_state()
 
-        async def async_event_set():
-            """Set event in async context."""
-            self._event.set()
-
-        self._event = asyncio.Event()
+        event = self._event = asyncio.Event()
 
         await self.hass.async_add_executor_job(
             self._ads_hub.add_device_notification, ads_var, plctype, update

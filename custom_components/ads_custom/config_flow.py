@@ -46,6 +46,7 @@ from .const import (
 )
 from .device_groups import (
     async_add_entity_to_single_subentry,
+    build_duplicate_entity_config,
     async_get_or_create_single_entities_subentry,
     async_remove_entity_from_single_subentry,
     async_replace_entity_in_single_subentry,
@@ -65,6 +66,7 @@ DEFAULT_NEW_DEVICE_NAME = "ADS Device"
 CONF_SELECTED_ENTITY_UNIQUE_ID = "selected_entity_unique_id"
 CONF_SELECTED_DEVICE_ID = "selected_device_id"
 CONF_DELETE_ENTITY = "delete_entity"
+CONF_DUPLICATE_ENTITY = "duplicate_entity"
 CONF_DELETE_EMPTY_DEVICES = "delete_empty_devices"
 
 # Entity type constants
@@ -429,6 +431,9 @@ class _EntityStepsMixin(_DeviceMapMixin):
 
     _entity_data: dict[str, Any]
     _editing_unique_id: str | None
+    # True while the entity form was prefilled from an existing entity that
+    # the user chose to duplicate (the result is saved as a new entity).
+    _duplicating: bool = False
 
     def _finish(self, reason: str) -> ConfigFlowResult | SubentryFlowResult:
         raise NotImplementedError
@@ -555,12 +560,13 @@ class _EntityStepsMixin(_DeviceMapMixin):
         entity_data[CONF_UNIQUE_ID] = unique_id
         async_get_or_create_single_entities_subentry(self.hass, self.entry)
         async_add_entity_to_single_subentry(self.hass, self.entry, entity_data)
-        return self._finish("entity_added")
+        return self._finish("entity_duplicated" if self._duplicating else "entity_added")
 
     # ── Add new entity ──────────────────────────────────────────────
 
     async def async_step_add_entity(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
         self._editing_unique_id = None
+        self._duplicating = False
         self._entity_data = {}
         return self.async_show_menu(
             step_id="add_entity",
@@ -617,13 +623,28 @@ class _EntityStepsMixin(_DeviceMapMixin):
                 errors["base"] = "no_entity_selected"
             else:
                 entity = self._find_entity(selected)
+                delete = user_input.get(CONF_DELETE_ENTITY)
+                duplicate = user_input.get(CONF_DUPLICATE_ENTITY)
                 if entity is None:
                     errors["base"] = "entity_not_found"
-                elif user_input.get(CONF_DELETE_ENTITY):
+                elif delete and duplicate:
+                    errors["base"] = "conflicting_actions"
+                elif delete:
                     async_remove_entity_from_single_subentry(self.hass, self.entry, selected)
                     return self._finish("entity_deleted")
+                elif duplicate:
+                    # Open the regular entity form prefilled with a copy of the
+                    # selected entity. It is saved as a *new* entity (new
+                    # unique_id), so the original stays untouched.
+                    self._editing_unique_id = None
+                    self._duplicating = True
+                    self._entity_data = build_duplicate_entity_config(
+                        entity, self._duplicate_name_suffix()
+                    )
+                    return await self._async_step_configure_for_type(entity.get(CONF_ENTITY_TYPE))
                 else:
                     self._editing_unique_id = selected
+                    self._duplicating = False
                     self._entity_data = entity
                     return await self._async_step_configure_for_type(entity.get(CONF_ENTITY_TYPE))
 
@@ -633,11 +654,17 @@ class _EntityStepsMixin(_DeviceMapMixin):
                 vol.Required(CONF_SELECTED_ENTITY_UNIQUE_ID): selector.SelectSelector(
                     selector.SelectSelectorConfig(options=options, mode=selector.SelectSelectorMode.DROPDOWN)
                 ),
+                vol.Optional(CONF_DUPLICATE_ENTITY, default=False): cv.boolean,
                 vol.Optional(CONF_DELETE_ENTITY, default=False): cv.boolean,
             }),
             errors=errors,
         )
 
+
+    def _duplicate_name_suffix(self) -> str:
+        """Return the localized marker appended to a duplicated entity's name."""
+        language = (getattr(self.hass.config, "language", "") or "").lower()
+        return " (Kopie)" if language.startswith("de") else " (copy)"
 
     async def _async_step_configure_for_type(self, entity_type: str | None) -> SubentryFlowResult:
         mapping = {
@@ -865,6 +892,7 @@ class AdsEntitySubentryFlowHandler(_EntityStepsMixin, ConfigSubentryFlow):
     def __init__(self) -> None:
         self._entity_data = {}
         self._editing_unique_id = None
+        self._duplicating = False
 
     @property
     def entry(self) -> ConfigEntry:
