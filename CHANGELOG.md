@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.36] - 2026-12-31
+
+
+
 ### Added
 - Duplicate an ADS entity: in the "Entities" subentry (Manage ADS Entities) tick "Duplicate selected entity". A prefilled form for the copy opens (name gets a "(copy)"/"(Kopie)" suffix); it is saved as a new entity with its own unique ID, the original stays untouched.
 
@@ -325,6 +329,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - reconnect and restore ADS notifications after PLC restart
+
+### Removed
+
+### Security
+
+### Added
+
+### Changed
+
+### Fixed
+- don't drop notifications that arrive before the handle is registered
 
 ### Removed
 
