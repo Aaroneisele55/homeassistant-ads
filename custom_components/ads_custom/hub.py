@@ -53,6 +53,15 @@ class AdsHub:
         self._notification_subscriptions = {}
         self._next_subscription_id = 1
         self._lock = threading.Lock()
+        # Guards the handle -> item mapping and the delivery of values. It is
+        # never held during an ADS call, so the pyads notification thread can
+        # take it without stalling. Reentrant in case a callback ends up here.
+        self._notification_lock = threading.RLock()
+        # Set while a registration is in flight (registrations are serialized
+        # by self._lock). The PLC sends the current value right away, which can
+        # arrive before the new handle is known to us.
+        self._registering = False
+        self._early_notifications = {}
         self._closed = False
 
     def shutdown(self, *args, **kwargs):
@@ -87,13 +96,27 @@ class AdsHub:
     ):
         """Register a notification while lock is held."""
         attr = pyads.NotificationAttrib(ctypes.sizeof(plc_datatype))
-        hnotify, huser = self._client.add_device_notification(
-            name, attr, self._device_notification_callback
-        )
-        hnotify = int(hnotify)
-        self._notification_items[hnotify] = NotificationItem(
-            hnotify, huser, name, plc_datatype, callback, subscription_id
-        )
+        with self._notification_lock:
+            self._registering = True
+        try:
+            hnotify, huser = self._client.add_device_notification(
+                name, attr, self._device_notification_callback
+            )
+            hnotify = int(hnotify)
+            item = NotificationItem(
+                hnotify, huser, name, plc_datatype, callback, subscription_id
+            )
+            with self._notification_lock:
+                self._notification_items[hnotify] = item
+                # Delivered under the lock so that a newer value from the
+                # notification thread cannot overtake this one.
+                data = self._early_notifications.pop(hnotify, None)
+                if data is not None:
+                    self._dispatch_notification(item, data)
+        finally:
+            with self._notification_lock:
+                self._registering = False
+                self._early_notifications.clear()
         _LOGGER.debug("Added device notification %d for variable %s", hnotify, name)
 
     def _reconnect_locked(self):
@@ -113,7 +136,8 @@ class AdsHub:
             _LOGGER.error("Failed to reconnect ADS client: %s", err)
             return False
 
-        self._notification_items.clear()
+        with self._notification_lock:
+            self._notification_items.clear()
         for (
             subscription_id,
             (name, plc_datatype, callback),
@@ -205,17 +229,21 @@ class AdsHub:
             ctypes.addressof(contents)
             + pyads.structs.SAdsNotificationHeader.data.offset
         )
-        data = (ctypes.c_ubyte * data_size).from_address(data_address)
+        # Copy: the buffer is only valid for the duration of this callback.
+        data = ctypes.string_at(data_address, data_size)
 
-        # dict.get is atomic; do not take self._lock here. That lock is held
-        # for the whole duration of blocking reads/writes (and reconnects), and
-        # the pyads notification thread must not stall behind them.
-        notification_item = self._notification_items.get(hnotify)
+        with self._notification_lock:
+            notification_item = self._notification_items.get(hnotify)
+            if notification_item:
+                self._dispatch_notification(notification_item, data)
+            elif self._registering:
+                self._early_notifications[hnotify] = data
+            else:
+                # E.g. a late notification for a handle dropped by a reconnect.
+                _LOGGER.debug("Unknown device notification handle: %d", hnotify)
 
-        if not notification_item:
-            _LOGGER.error("Unknown device notification handle: %d", hnotify)
-            return
-
+    def _dispatch_notification(self, notification_item, data):
+        """Parse the raw data and hand the value to the subscriber."""
         # Data parsing based on PLC data type
         plc_datatype = notification_item.plc_datatype
 

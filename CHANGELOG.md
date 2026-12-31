@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Notification callback no longer waits for the hub lock and no longer rebuilds its type table on every update.
 
 ### Fixed
+- Race condition: the initial value sent by the PLC could arrive before the notification handle was stored. It was dropped ("Unknown device notification handle") and the entity stayed unavailable until the value changed.
 - Shutting a hub down twice (entry unload plus HA stop) no longer errors, and a hub that was shut down is never reconnected.
 - Stop listeners no longer pile up on every config entry reload.
 - Debug logging of non-integer values (float, string, bool) no longer produces logging errors.
